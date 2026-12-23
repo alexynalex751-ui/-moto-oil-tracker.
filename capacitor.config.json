@@ -1,0 +1,8 @@
+{
+  "appId": "com.alexynalex751.twa",
+  "appName": "Моточасы",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

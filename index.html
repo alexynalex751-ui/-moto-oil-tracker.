@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1117">
+<meta name="description" content="Учёт моточасов двигателя для своевременной замены масла">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/svg+xml" href="./icon.svg">
+<link rel="apple-touch-icon" href="./icon.svg">
+<title>Замена масла по моточасам</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:#0d1117; --card:#161b22; --card2:#1c232c; --line:#2a323d;
+    --text:#e6edf3; --muted:#8b949e;
+    --city:#f0883e; --mixed:#a371f7; --highway:#3fb950;
+    --short:#f0883e; --long:#3fb950;
+    --ok:#3fb950; --warn:#d29922; --bad:#f85149;
+  }
+  body {
+    min-height:100dvh;
+    padding:max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    color:var(--text);
+    font-family:-apple-system,"Segoe UI",Roboto,system-ui,sans-serif;
+    background:var(--bg);
+    -webkit-tap-highlight-color:transparent;
+    -webkit-text-size-adjust:100%;
+  }
+  .app { max-width:480px; margin:0 auto; display:grid; gap:14px; }
+
+  header h1 { font-size:20px; font-weight:700; letter-spacing:-0.02em; }
+  header p { font-size:12.5px; color:var(--muted); margin-top:4px; line-height:1.45; }
+
+  .panel {
+    background:var(--card); border:1px solid var(--line);
+    border-radius:16px; padding:16px; display:grid; gap:14px;
+  }
+  .section-head {
+    display:flex; align-items:baseline; justify-content:space-between; gap:10px;
+  }
+  .section-title {
+    font-size:11.5px; font-weight:700; color:var(--muted);
+    text-transform:uppercase; letter-spacing:0.09em;
+  }
+  .count {
+    font-size:11.5px; font-weight:700; color:var(--muted);
+    background:var(--card2); padding:2px 9px; border-radius:999px;
+    border:1px solid var(--line);
+  }
+
+  .result {
+    background:var(--card); border:1px solid var(--line);
+    border-radius:16px; padding:16px; display:grid; gap:14px;
+  }
+  .gauge {
+    height:14px; border-radius:10px; background:#0b0f14;
+    border:1px solid var(--line); overflow:hidden;
+  }
+  .gauge-fill {
+    height:100%; width:0; border-radius:10px; background:var(--ok);
+    transition:width 0.8s cubic-bezier(0.2,0.8,0.2,1), background 0.3s;
+  }
+  .stats { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .stat { display:grid; gap:4px; min-width:0; }
+  .stat .label {
+    font-size:11px; text-transform:uppercase; letter-spacing:0.08em;
+    color:var(--muted);
+  }
+  .stat .val {
+    font-size:18px; font-weight:800; letter-spacing:-0.02em;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .verdict {
+    padding:10px 14px; border-radius:10px; font-size:14px;
+    font-weight:700; text-align:center; border:1px solid;
+    transition:color 0.2s, border-color 0.2s, background 0.2s;
+  }
+  .verdict.ok   { color:var(--ok);   border-color:rgba(63,185,80,0.4);  background:rgba(63,185,80,0.1); }
+  .verdict.warn { color:var(--warn); border-color:rgba(210,153,34,0.4); background:rgba(210,153,34,0.1); }
+  .verdict.bad  { color:var(--bad);  border-color:rgba(248,81,73,0.4);  background:rgba(248,81,73,0.1); }
+
+  .summary-line {
+    display:flex; justify-content:space-between; align-items:baseline; gap:10px;
+    font-size:12.5px; color:var(--muted); flex-wrap:wrap;
+  }
+  .summary-line b { color:var(--text); font-weight:700; }
+  .summary-line .weighted b { color:var(--warn); }
+
+  .chip-group { display:grid; gap:6px; }
+  .chip-label {
+    font-size:11px; color:var(--muted); text-transform:uppercase;
+    letter-spacing:0.08em; font-weight:600;
+  }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip {
+    appearance:none; border:1px solid var(--line); background:var(--card2);
+    color:var(--muted); font:inherit; font-size:13px; font-weight:600;
+    padding:0 12px; border-radius:999px; cursor:pointer;
+    min-height:38px; white-space:nowrap;
+    transition:background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
+    touch-action:manipulation;
+  }
+  .chip:active { transform:scale(0.96); }
+  .chip .coef { opacity:0.7; font-weight:500; margin-left:4px; }
+  .chip[data-type="city"].active    { color:var(--city);    border-color:var(--city);    background:rgba(240,136,62,0.12); }
+  .chip[data-type="mixed"].active   { color:var(--mixed);   border-color:var(--mixed);   background:rgba(163,113,247,0.12); }
+  .chip[data-type="highway"].active { color:var(--highway); border-color:var(--highway); background:rgba(63,185,80,0.12); }
+  .chip[data-type="short"].active   { color:var(--short);   border-color:var(--short);   background:rgba(240,136,62,0.12); }
+  .chip[data-type="long"].active    { color:var(--long);    border-color:var(--long);    background:rgba(63,185,80,0.12); }
+
+  .hms-fields { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+  .hms-field {
+    display:flex; align-items:center; gap:3px;
+    background:#0b0f14; border:1px solid var(--line); border-radius:10px;
+    padding:0 6px; min-height:44px;
+    transition:border-color 0.2s;
+  }
+  .hms-field:focus-within { border-color:var(--muted); }
+  .hms-field input {
+    border:0; background:transparent; padding:8px 0;
+    width:100%; min-width:0;
+    font:inherit; font-size:16px; font-weight:700; color:var(--text);
+    text-align:center; outline:none;
+    -moz-appearance:textfield;
+  }
+  .hms-field input::-webkit-outer-spin-button,
+  .hms-field input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+  .hms-field span {
+    color:var(--muted); font-size:11px; font-weight:600; flex:none;
+    user-select:none;
+  }
+
+  .btn-primary {
+    appearance:none; border:1px solid rgba(63,185,80,0.5);
+    background:rgba(63,185,80,0.12); color:var(--ok);
+    font:inherit; font-size:15px; font-weight:700;
+    padding:12px 16px; border-radius:12px; cursor:pointer;
+    min-height:48px;
+    transition:background 0.15s, transform 0.1s, color 0.15s;
+    touch-action:manipulation;
+  }
+  .btn-primary:active { background:rgba(63,185,80,0.22); transform:scale(0.98); }
+  .btn-primary.saved  { background:rgba(63,185,80,0.3); color:#fff; }
+  .btn-primary.error  { border-color:rgba(248,81,73,0.5); background:rgba(248,81,73,0.12); color:var(--bad); }
+
+  .trips-list { display:grid; gap:6px; max-height:340px; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  .trips-empty {
+    text-align:center; color:var(--muted); font-size:12.5px; padding:10px 0;
+  }
+  .trip-item {
+    display:grid; grid-template-columns:auto 1fr auto auto;
+    gap:10px; align-items:center;
+    padding:10px 12px; border-radius:10px;
+    background:var(--card2); border:1px solid var(--line);
+    animation:slideIn 0.25s ease-out;
+  }
+  @keyframes slideIn {
+    from { opacity:0; transform:translateY(-4px); }
+    to   { opacity:1; transform:translateY(0); }
+  }
+  .trip-dot { width:8px; height:8px; border-radius:50%; flex:none; }
+  .trip-info { display:grid; gap:2px; min-width:0; }
+  .trip-name {
+    font-size:13.5px; font-weight:700;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .trip-meta { font-size:11px; color:var(--muted); }
+  .trip-time {
+    font-size:13.5px; font-weight:700; white-space:nowrap;
+    font-variant-numeric:tabular-nums;
+  }
+  .trip-del {
+    appearance:none; border:1px solid var(--line); background:transparent;
+    color:var(--muted); font-size:16px; font-weight:600;
+    width:34px; height:34px; border-radius:8px; cursor:pointer;
+    transition:background 0.15s, color 0.15s, border-color 0.15s;
+    touch-action:manipulation;
+  }
+  .trip-del:active { background:rgba(248,81,73,0.15); color:var(--bad); border-color:rgba(248,81,73,0.4); }
+
+  .limit-row {
+    display:grid; grid-template-columns:1fr auto auto; gap:8px;
+    align-items:stretch;
+  }
+  .num-input {
+    width:100%; border:1px solid var(--line); background:#0b0f14;
+    color:var(--text); font:inherit; font-size:18px; font-weight:700;
+    text-align:center; border-radius:10px; padding:10px 8px; outline:none;
+    min-height:44px;
+    transition:border-color 0.2s, box-shadow 0.2s;
+    -moz-appearance:textfield;
+  }
+  .num-input:focus { border-color:var(--muted); box-shadow:0 0 0 3px rgba(139,148,158,0.2); }
+  .num-input::-webkit-outer-spin-button,
+  .num-input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+  .limit-unit {
+    display:flex; align-items:center; padding:0 12px;
+    background:var(--card2); border:1px solid var(--line);
+    border-radius:10px; font-size:13px; color:var(--muted); font-weight:600;
+    white-space:nowrap;
+  }
+  .reset-limit {
+    appearance:none; border:1px solid var(--line); background:transparent;
+    color:var(--muted); font:inherit; font-size:16px; padding:0 12px;
+    border-radius:10px; cursor:pointer; min-height:44px;
+    transition:background 0.15s, color 0.15s;
+  }
+  .reset-limit:active { background:var(--card2); color:var(--text); }
+
+  .reset-all {
+    appearance:none; border:1px solid var(--line); background:transparent;
+    color:var(--muted); font:inherit; font-size:13px; padding:10px;
+    border-radius:10px; cursor:pointer; min-height:44px;
+  }
+  .reset-all:active { background:var(--card2); }
+
+  @media (max-width:360px) {
+    .hms-fields { gap:4px; }
+    .hms-field { padding:0 4px; }
+    .hms-field span { font-size:10px; }
+    .chip { padding:0 10px; font-size:12px; }
+  }
+  @media (prefers-reduced-motion:reduce) {
+    * { transition:none !important; animation:none !important; }
+  }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <h1>Замена масла по моточасам</h1>
+    <p>Запиши поездку — она добавится к общему времени двигателя.</p>
+  </header>
+
+  <section class="result">
+    <div class="gauge"><div class="gauge-fill" id="gaugeFill"></div></div>
+    <div class="stats">
+      <div class="stat">
+        <span class="label">Израсходовано</span>
+        <span class="val" id="pctOut">0%</span>
+      </div>
+      <div class="stat">
+        <span class="label" id="remainLabel">Остаток</span>
+        <span class="val" id="remainOut">300ч</span>
+      </div>
+    </div>
+    <div class="verdict ok" id="verdictOut">В пределах нормы</div>
+    <div class="summary-line">
+      <span class="weighted">Взвешенные: <b id="weightedOut">0ч</b> из <b id="limitOut">300ч</b></span>
+      <span>За рулём: <b id="rawOut">0ч</b></span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <span class="section-title">Новая поездка</span>
+    </div>
+
+    <div class="chip-group">
+      <div class="chip-label">По циклам</div>
+      <div class="chips" role="radiogroup" aria-label="Тип поездки — цикл">
+        <button class="chip active" data-type="city"    role="radio" aria-checked="true">Город<span class="coef">×1.3</span></button>
+        <button class="chip"        data-type="mixed"   role="radio" aria-checked="false">Смешанный<span class="coef">×1.0</span></button>
+        <button class="chip"        data-type="highway" role="radio" aria-checked="false">Трасса<span class="coef">×0.7</span></button>
+      </div>
+    </div>
+
+    <div class="chip-group">
+      <div class="chip-label">По длине поездок</div>
+      <div class="chips" role="radiogroup" aria-label="Тип поездки — длина">
+        <button class="chip" data-type="short" role="radio" aria-checked="false">Короткая<span class="coef">×1.5</span></button>
+        <button class="chip" data-type="long"  role="radio" aria-checked="false">Длинная<span class="coef">×0.8</span></button>
+      </div>
+    </div>
+
+    <div class="hms-fields">
+      <div class="hms-field"><input type="number" id="new-h" data-max="9999" inputmode="numeric" placeholder="0"><span>ч</span></div>
+      <div class="hms-field"><input type="number" id="new-m" data-max="59" inputmode="numeric" placeholder="00"><span>м</span></div>
+      <div class="hms-field"><input type="number" id="new-s" data-max="59" inputmode="numeric" placeholder="00"><span>с</span></div>
+    </div>
+
+    <button class="btn-primary" id="saveTrip">💾 Сохранить сеанс</button>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <span class="section-title">История поездок</span>
+      <span class="count" id="tripsCount">0</span>
+    </div>
+    <div class="trips-list" id="tripsList"></div>
+  </section>
+
+  <section class="panel">
+    <div class="section-head">
+      <span class="section-title">Норматив замены</span>
+    </div>
+    <div class="limit-row">
+      <input class="num-input" type="number" id="limit" inputmode="numeric" min="50" max="600" step="10" value="300">
+      <span class="limit-unit">м/ч</span>
+      <button class="reset-limit" id="resetLimit" aria-label="Сбросить норматив">↺</button>
+    </div>
+  </section>
+
+  <button class="reset-all" id="resetAll">Сбросить все данные</button>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  const STORAGE_KEY  = 'moto-oil-v4';
+  const DEFAULT_LIMIT = 300;
+  const MIN_LIMIT     = 50;
+  const MAX_LIMIT     = 600;
+  const MAX_TRIPS     = 200;
+
+  const TYPES = {
+    city:    { label: 'Город',      coef: 1.3, color: 'var(--city)' },
+    mixed:   { label: 'Смешанный',  coef: 1.0, color: 'var(--mixed)' },
+    highway: { label: 'Трасса',     coef: 0.7, color: 'var(--highway)' },
+    short:   { label: 'Короткая',   coef: 1.5, color: 'var(--short)' },
+    long:    { label: 'Длинная',    coef: 0.8, color: 'var(--long)' }
+  };
+
+  const DEFAULTS = {
+    limit: DEFAULT_LIMIT,
+    trips: [],
+    lastType: 'city'
+  };
+
+  let state = JSON.parse(JSON.stringify(DEFAULTS));
+  const $ = id => document.getElementById(id);
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        state = { ...DEFAULTS, ...parsed };
+        if (!Array.isArray(state.trips)) state.trips = [];
+        if (!TYPES[state.lastType]) state.lastType = 'city';
+      }
+    } catch (e) {}
+  }
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+    catch (e) {}
+  }
+
+  function clampLimit(v) {
+    if (!isFinite(v) || v < MIN_LIMIT) return MIN_LIMIT;
+    if (v > MAX_LIMIT) return MAX_LIMIT;
+    return Math.round(v);
+  }
+  function readNum(el) {
+    const v = parseInt(el.value, 10);
+    return isFinite(v) && v > 0 ? v : 0;
+  }
+  function fmtHMS(sec) {
+    sec = Math.max(0, Math.round(sec));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (s === 0 && m === 0) return h + 'ч';
+    if (s === 0) return h + 'ч ' + String(m).padStart(2, '0') + 'м';
+    return h + 'ч ' + String(m).padStart(2, '0') + 'м ' + String(s).padStart(2, '0') + 'с';
+  }
+  function fmtDate(iso) {
+    const d = new Date(iso);
+    return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })
+         + ' ' + d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function weightedSec() {
+    let sum = 0;
+    for (const t of state.trips) {
+      const coef = TYPES[t.type] ? TYPES[t.type].coef : 1;
+      sum += t.sec * coef;
+    }
+    return sum;
+  }
+  function rawSec() {
+    let sum = 0;
+    for (const t of state.trips) sum += t.sec;
+    return sum;
+  }
+
+  const el = {
+    gauge:    $('gaugeFill'),
+    pct:      $('pctOut'),
+    remain:   $('remainOut'),
+    remainL:  $('remainLabel'),
+    verdict:  $('verdictOut'),
+    weighted: $('weightedOut'),
+    limit:    $('limitOut'),
+    raw:      $('rawOut'),
+    limitIn:  $('limit'),
+    tripsList: $('tripsList'),
+    tripsCount: $('tripsCount'),
+    chips:    document.querySelectorAll('.chip'),
+    newH:     $('new-h'),
+    newM:     $('new-m'),
+    newS:     $('new-s'),
+    saveBtn:  $('saveTrip')
+  };
+
+  function renderResult() {
+    const wSec = weightedSec();
+    const rSec = rawSec();
+    const limitH = clampLimit(state.limit);
+    const limitSec = limitH * 3600;
+    const pct = limitSec > 0 ? (wSec / limitSec) * 100 : 0;
+    const remainSec = limitSec - wSec;
+
+    el.weighted.textContent = fmtHMS(wSec);
+    el.limit.textContent    = limitH + 'ч';
+    el.raw.textContent      = fmtHMS(rSec);
+    el.pct.textContent      = Math.round(pct) + '%';
+
+    if (remainSec >= 0) {
+      el.remainL.textContent = 'Остаток';
+      el.remain.textContent  = fmtHMS(remainSec);
+      el.remain.style.color  = '';
+    } else {
+      el.remainL.textContent = 'Просрочено на';
+      el.remain.textContent  = fmtHMS(-remainSec);
+      el.remain.style.color  = 'var(--bad)';
+    }
+
+    el.gauge.style.width = Math.max(0, Math.min(100, pct)) + '%';
+
+    let cls, txt, color;
+    if (pct <= 80)       { cls = 'ok';   txt = 'В пределах нормы';              color = 'var(--ok)'; }
+    else if (pct <= 100) { cls = 'warn'; txt = 'На пределе — готовься к замене'; color = 'var(--warn)'; }
+    else                 { cls = 'bad';  txt = 'Пора менять масло';             color = 'var(--bad)'; }
+
+    el.verdict.className = 'verdict ' + cls;
+    el.verdict.textContent = txt;
+    el.gauge.style.background = color;
+  }
+
+  function renderTrips() {
+    el.tripsCount.textContent = state.trips.length;
+    el.tripsList.innerHTML = '';
+
+    if (state.trips.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'trips-empty';
+      empty.textContent = 'Пока нет записанных поездок';
+      el.tripsList.appendChild(empty);
+      return;
+    }
+
+    const sorted = state.trips.slice().reverse();
+    for (const t of sorted) {
+      const type = TYPES[t.type] || { label: t.type, color: 'var(--muted)' };
+      const item = document.createElement('div');
+      item.className = 'trip-item';
+      item.dataset.id = t.id;
+
+      const dot = document.createElement('span');
+      dot.className = 'trip-dot';
+      dot.style.background = type.color;
+
+      const info = document.createElement('div');
+      info.className = 'trip-info';
+
+      const name = document.createElement('div');
+      name.className = 'trip-name';
+      name.textContent = type.label;
+
+      const meta = document.createElement('div');
+      meta.className = 'trip-meta';
+      meta.textContent = fmtDate(t.savedAt) + ' · ×' + type.coef;
+
+      info.appendChild(name);
+      info.appendChild(meta);
+
+      const time = document.createElement('span');
+      time.className = 'trip-time';
+      time.textContent = fmtHMS(t.sec);
+
+      const del = document.createElement('button');
+      del.className = 'trip-del';
+      del.dataset.id = t.id;
+      del.textContent = '✕';
+      del.setAttribute('aria-label', 'Удалить поездку');
+
+      item.appendChild(dot);
+      item.appendChild(info);
+      item.appendChild(time);
+      item.appendChild(del);
+      el.tripsList.appendChild(item);
+    }
+  }
+
+  function renderChips() {
+    el.chips.forEach(chip => {
+      const on = chip.dataset.type === state.lastType;
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-checked', String(on));
+    });
+  }
+
+  function render() {
+    renderResult();
+    renderTrips();
+    renderChips();
+  }
+
+  function saveTrip() {
+    const h = readNum(el.newH);
+    const m = readNum(el.newM);
+    const s = readNum(el.newS);
+    const sec = h * 3600 + m * 60 + s;
+
+    if (sec <= 0) {
+      el.saveBtn.classList.add('error');
+      const orig = el.saveBtn.textContent;
+      el.saveBtn.textContent = '⚠ Введите время';
+      setTimeout(() => {
+        el.saveBtn.textContent = orig;
+        el.saveBtn.classList.remove('error');
+      }, 1400);
+      return;
+    }
+
+    if (state.trips.length >= MAX_TRIPS) {
+      if (!confirm('Хранится не более ' + MAX_TRIPS + ' поездок. Удалить самую старую?')) return;
+      state.trips.shift();
+    }
+
+    state.trips.push({
+      id: Date.now() + Math.random(),
+      type: state.lastType,
+      sec,
+      savedAt: new Date().toISOString()
+    });
+
+    save();
+    render();
+
+    el.newH.value = '';
+    el.newM.value = '';
+    el.newS.value = '';
+
+    el.saveBtn.classList.add('saved');
+    const orig = el.saveBtn.textContent;
+    el.saveBtn.textContent = '✓ Добавлено в моточасы';
+    setTimeout(() => {
+      el.saveBtn.textContent = orig;
+      el.saveBtn.classList.remove('saved');
+    }, 1300);
+  }
+
+  el.chips.forEach(chip => {
+    chip.addEventListener('click', () => {
+      state.lastType = chip.dataset.type;
+      save();
+      renderChips();
+    });
+  });
+
+  [el.newH, el.newM, el.newS].forEach(input => {
+    input.addEventListener('input', () => {
+      const max = parseInt(input.dataset.max, 10);
+      if (max) {
+        const v = parseInt(input.value, 10);
+        if (isFinite(v) && v > max) input.value = max;
+      }
+    });
+  });
+
+  el.saveBtn.addEventListener('click', saveTrip);
+
+  el.tripsList.addEventListener('click', e => {
+    const btn = e.target.closest('.trip-del');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    state.trips = state.trips.filter(t => String(t.id) !== id);
+    save();
+    render();
+  });
+
+  el.limitIn.addEventListener('input', () => {
+    let v = parseInt(el.limitIn.value, 10);
+    if (isFinite(v)) {
+      if (v > MAX_LIMIT) { el.limitIn.value = MAX_LIMIT; v = MAX_LIMIT; }
+      state.limit = v;
+      save();
+      renderResult();
+    }
+  });
+  el.limitIn.addEventListener('blur', () => {
+    const v = clampLimit(parseInt(el.limitIn.value, 10) || 0);
+    state.limit = v;
+    el.limitIn.value = v;
+    save();
+    renderResult();
+  });
+  $('resetLimit').addEventListener('click', () => {
+    state.limit = DEFAULT_LIMIT;
+    el.limitIn.value = DEFAULT_LIMIT;
+    save();
+    renderResult();
+  });
+
+  $('resetAll').addEventListener('click', () => {
+    if (!confirm('Удалить всю историю поездок и сбросить норматив?')) return;
+    state = JSON.parse(JSON.stringify(DEFAULTS));
+    el.limitIn.value = DEFAULT_LIMIT;
+    el.newH.value = el.newM.value = el.newS.value = '';
+    save();
+    render();
+  });
+
+  load();
+  el.limitIn.value = clampLimit(state.limit);
+  render();
+})();
+</script>
+
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+</script>
+</body>
+</html>
